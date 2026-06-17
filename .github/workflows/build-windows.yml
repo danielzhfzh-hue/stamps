@@ -1,0 +1,42 @@
+name: build SimpleSeal (Windows)
+
+# 手动触发，或在 simple_seal.py / shokuin_kun.py / 本 workflow 变更时自动触发
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - simple_seal.py
+      - shokuin_kun.py
+      - .github/workflows/build-windows.yml
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: pip install pillow pyinstaller
+
+      - name: Build Windows exe
+        run: pyinstaller --noconfirm --windowed --name "SimpleSeal" --collect-submodules PIL simple_seal.py
+
+      - name: Upload exe artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SimpleSeal-windows-exe
+          path: dist/SimpleSeal/
+
+      - name: Zip portable exe
+        shell: pwsh
+        run: Compress-Archive -Path dist/SimpleSeal/* -DestinationPath SimpleSeal-windows.zip
+
+      - name: Upload zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: SimpleSeal-windows-zip
+          path: SimpleSeal-windows.zip
