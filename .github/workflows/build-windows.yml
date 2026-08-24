@@ -66,9 +66,14 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path release | Out-Null
           Compress-Archive -Path dist\SimpleSeal.exe,dist\ShokuinKun.exe,README.md,LICENSE,assets\fonts\OFL.txt -DestinationPath release\Stamps-Windows-x64.zip
-          Get-FileHash -Algorithm SHA256 dist\SimpleSeal.exe,dist\ShokuinKun.exe,release\Stamps-Windows-x64.zip |
-            ForEach-Object { "$($_.Hash.ToLower())  $($_.Path | Split-Path -Leaf)" } |
-            Set-Content -Encoding ascii release\SHA256SUMS-windows.txt
+          $checksums = Get-FileHash -Algorithm SHA256 dist\SimpleSeal.exe,dist\ShokuinKun.exe,release\Stamps-Windows-x64.zip |
+            ForEach-Object { "$($_.Hash.ToLower())  $($_.Path | Split-Path -Leaf)" }
+          $checksumText = ($checksums -join "`n") + "`n"
+          [IO.File]::WriteAllText(
+            (Join-Path $PWD 'release\SHA256SUMS-windows.txt'),
+            $checksumText,
+            [Text.UTF8Encoding]::new($false)
+          )
 
       - name: Upload Windows release artifacts
         uses: actions/upload-artifact@v7
