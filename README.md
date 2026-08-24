@@ -28,6 +28,8 @@ GitHub の **Releases** から対象 OS のファイルを取得してくださ�
 
 > macOS 版は ad-hoc 署名済みですが、Apple Developer ID による公証は行っていません。初回起動時は、配布元を確認したうえで Finder の「開く」を使用してください。
 
+> Windows 版はコード署名証明書で署名していません。初回起動時に Microsoft Defender SmartScreen が表示された場合は、配布元と Release の SHA-256 を確認してから実行してください。
+
 ## ソースから実行
 
 Python 3.10 以降、Tk 8.6 以降が必要です。
