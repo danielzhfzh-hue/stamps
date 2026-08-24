@@ -1,40 +1,80 @@
-# シンプル印
+# Stamps — シンプル印 / 職印くん
 
-姓（氏名）だけを入力して、**認印 / 電子印鑑** の画像を作れるシンプルなデスクトップアプリ。
-背景完全透過の PNG としてクリップボードへ複写できるので、Word / Excel / PDF などにそのまま貼り付けられます。
+macOS と Windows で使える、オフライン完結型の電子印鑑アプリです。作成した印影は背景が透明な PNG としてコピーまたは保存できます。
 
-![seal](https://img.shields.io/badge/seal-%E8%AA%8D%E5%8D%B0-c00000) ![platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows-blue) ![license](https://img.shields.io/badge/license-MIT-green)
+| アプリ | 用途 | 主な印面 |
+| --- | --- | --- |
+| **SimpleSeal（シンプル印）** | 個人の認印・電子印鑑 | 姓名、丸型 / 角型、傾き |
+| **ShokuinKun（職印くん）** | 部署印・日付印 | 部署、日付、氏名、単円 / 二重円 |
 
-## 機能
+## 主な特徴
 
-- **丸型 / 角型** の枠を選べる
-- **縦書き氏名** を中央に配置（楷書 認印スタイル、文字数に応じて自動でサイズ調整）
-- **フォント** をシステムから自由に選択（明朝 / ゴシック / 楷書 など）
-- **枠の太さ**・**寸法**（9〜18mm）・**文字色** を調整可（既定の朱色は朱肉の色にもとづく）
-- **お辞儀ハンコ**：印章全体を −30°〜+30° で回転。角型でも回転時に枠が欠けないよう余白を確保
-- **背景完全透過** PNG をクリップボードへ一発複写、またはファイル保存（PNG / JPEG）
-- クロスプラットフォーム：macOS / Windows で動作
+- Noto Serif CJK SC を内蔵し、中国語・日本語の姓名を初回起動から正しく表示
+- 選択したシステムフォントに文字がない場合も、内蔵フォントへ自動フォールバック
+- 透明 PNG を macOS / Windows のクリップボードへコピー
+- PNG / JPEG（職印くんは BMP も）へ保存
+- mm 単位の寸法、線幅、朱色 / 黒 / 任意色、150〜1200 dpi（職印くん）
+- 設定をユーザー領域へ保存し、画像や入力内容を外部へ送信しない完全オフライン動作
+- `⌘↵` / `Ctrl+Enter` でコピー、`⌘S` / `Ctrl+S` で保存
 
-## 実行
+## 配布版
 
-Python 3 + Tkinter（標準添付）+ Pillow が必要。
+GitHub の **Releases** から対象 OS のファイルを取得してください。
+
+- macOS: `SimpleSeal-macOS-arm64.zip` / `ShokuinKun-macOS-arm64.zip`
+- Windows x64: `SimpleSeal.exe` / `ShokuinKun.exe`、または両方を含む `Stamps-Windows-x64.zip`
+
+配布版には Python、Tk、Pillow、内蔵フォントが含まれます。利用者側で Python や追加ライブラリをインストールする必要はありません。
+
+> macOS 版は ad-hoc 署名済みですが、Apple Developer ID による公証は行っていません。初回起動時は、配布元を確認したうえで Finder の「開く」を使用してください。
+
+## ソースから実行
+
+Python 3.10 以降、Tk 8.6 以降が必要です。
 
 ```bash
-pip install pillow
-python3 simple_seal.py
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/python simple_seal.py
+.venv/bin/python shokuin_kun.py
 ```
 
-## 配布用ビルド
+Windows では `.venv/bin/` を `.venv\Scripts\` に読み替えてください。
 
-**macOS** `.app`：
+## テスト
+
 ```bash
-pyinstaller --windowed --noconfirm --name SimpleSeal --collect-submodules PIL simple_seal.py
+.venv/bin/python -m unittest discover -s tests -v
+.venv/bin/python simple_seal.py --self-test
+.venv/bin/python shokuin_kun.py --self-test
 ```
-> Mac では `.app` 名に日本語を使うとコード署名（codesign）に失敗するため、ASCII 名 `SimpleSeal` を使ってください（アプリのウィンドウタイトルは日本語のままです）。
 
-**Windows** `.exe`：
-このリポジトリの `.github/workflows/build-windows.yml` により、push のたび GitHub Actions 上で自動ビルドされます。Actions ページから `SimpleSeal-windows-zip` をダウンロードしてください。
+macOS の実ウィンドウ寸法回帰テストは次のコマンドで実行できます。
 
-## ライセンス
+```bash
+RUN_GUI_TESTS=1 .venv/bin/python -m unittest \
+  tests.test_seal_apps.ShokuinWindowTests.test_copy_feedback_does_not_resize_the_window -v
+```
 
-[MIT License](./LICENSE) — 商用・非商用問わず、自由にご利用・改変・再配布できます。
+## スタンドアロン版のビルド
+
+依存関係は固定されています。
+
+```bash
+.venv/bin/pip install -r requirements-build.txt
+.venv/bin/python -m PyInstaller --clean --noconfirm packaging/SimpleSeal.spec
+.venv/bin/python -m PyInstaller --clean --noconfirm packaging/ShokuinKun.spec
+```
+
+PyInstaller の出力はビルドを実行した OS 専用です。macOS では `dist/*.app`、Windows では `dist/*.exe` が生成されます。Windows 版は GitHub Actions でもテスト、ビルド、凍結後セルフテストを自動実行します。
+
+## 設定ファイル
+
+- macOS: `~/Library/Application Support/SimpleSeal/`、`~/Library/Application Support/ShokuinKun/`
+- Windows: `%APPDATA%\SimpleSeal\`、`%APPDATA%\ShokuinKun\`
+
+## ライセンスと帰属
+
+アプリのソースコードは [MIT License](./LICENSE) で提供します。内蔵する Noto Serif CJK SC は [SIL Open Font License 1.1](./assets/fonts/OFL.txt) です。
+
+職印くんは Akihiro Hashi 氏の Windows ソフト「職印くん32」(C) 1994, 2008 を参考にした独立実装であり、原作者・原著作権者とは無関係です。

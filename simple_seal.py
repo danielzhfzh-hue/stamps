@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-シンプル印 — 始名のみの認印 / 電子印鑑ジェネレーター（単体アプリ）
+シンプル印 — 氏名のみの認印 / 電子印鑑ジェネレーター（単体アプリ）
 
 丸型 / 角型の枠 + 縦書き氏名のシンプルな電子印鑑を作ります。
 フォント・枠の太さ・寸法・文字色を選べ、お辞儀ハンコ（全体を回転）も可能。
@@ -12,87 +12,33 @@
     python3 simple_seal.py
 """
 
+import json
 import os
 import sys
-import glob
-import tempfile
-import subprocess
 
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox, colorchooser
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw
 
-APP_TITLE = "シンプル印 (姓名のみ)"
+from seal_common import (
+    app_config_path,
+    app_temp_path,
+    bundled_font_path,
+    copy_image_to_clipboard,
+    enable_windows_dpi_awareness,
+    font_supports_text,
+    list_cjk_fonts,
+    load_cjk_font,
+    resource_path,
+)
+
+APP_TITLE = "シンプル印"
+APP_VERSION = "2.0.0"
 DEFAULT_COLOR = (192, 0, 0)        # 朱色 (hanko vermilion)
+BLACK = (0, 0, 0)
 MM_PER_INCH = 25.4
 SS = 4  # supersample factor for anti-aliasing
-
-
-# --------------------------------------------------------------------------- #
-#  Fonts
-# --------------------------------------------------------------------------- #
-def _fc_list_fonts():
-    """Enumerate Japanese-capable fonts via fontconfig (mac with brew / linux)."""
-    try:
-        out = subprocess.run(
-            ["fc-list", ":lang=ja", "family", "file"],
-            capture_output=True, text=True, check=True
-        ).stdout
-    except Exception:
-        return []
-    seen = {}
-    for line in out.splitlines():
-        if ": " not in line:
-            continue
-        path, rest = line.split(": ", 1)
-        fams = [f.strip() for f in rest.split(",") if f.strip()]
-        name = next((f for f in fams if not f.startswith(".")), fams[0] if fams else None)
-        if name and path not in seen:
-            seen[path] = name
-    return [(n, p) for p, n in seen.items()]
-
-
-def _dir_fonts():
-    """Fallback: scan system font directories (Windows has no fc-list)."""
-    if sys.platform == "darwin":
-        dirs = ["/System/Library/Fonts", "/Library/Fonts", os.path.expanduser("~/Library/Fonts")]
-    elif sys.platform.startswith("win"):
-        win = os.environ.get("WINDIR", r"C:\Windows")
-        dirs = [os.path.join(win, "Fonts"),
-                os.path.expandvars(r"%LOCALAPPDATA%\Microsoft\Windows\Fonts")]
-    else:
-        dirs = ["/usr/share/fonts", os.path.expanduser("~/.fonts"), os.path.expanduser("~/.local/share/fonts")]
-    out = {}
-    for d in dirs:
-        if not os.path.isdir(d):
-            continue
-        for ext in ("ttf", "ttc", "otf"):
-            for p in glob.glob(os.path.join(d, "**", "*." + ext), recursive=True):
-                nm = os.path.splitext(os.path.basename(p))[0]
-                out.setdefault(nm, p)
-    return list(out.items())
-
-
-def list_japanese_fonts():
-    """Return ordered list of (display_name, path). Cross-platform."""
-    fonts = _fc_list_fonts() or _dir_fonts()
-    prefs = ["明朝", "Mincho", "丸", "Maru", "Gothic", "Sans", "Klee",
-             "Bunkyu", "Yu", "Osaka", "楷", "Kai"]
-    def key(name):
-        low = name.lower()
-        for i, p in enumerate(prefs):
-            if p.lower() in low:
-                return (i, name)
-        return (len(prefs), name)
-    fonts = sorted(fonts, key=lambda np: key(np[0]))
-    return fonts
-
-
-def load_font(path, size):
-    try:
-        return ImageFont.truetype(path, size)
-    except Exception:
-        return ImageFont.load_default()
+CONFIG_PATH = app_config_path("SimpleSeal")
 
 
 # --------------------------------------------------------------------------- #
@@ -174,7 +120,7 @@ def render_name_seal(cfg, dpi=600, max_out=None):
     size = int(diam_px * (1.02 if shape == "circle" else 1.45))
     img = Image.new("RGBA", (size, size), (255, 255, 255, 0))
     cx = cy = size / 2
-    fill = tuple(cfg["color"]) + (255,)
+    fill = tuple(int(value) for value in cfg["color"]) + (255,)
     half = diam_px * (7.36 / 15.0)
     w = int(round(lw_px))
     draw = ImageDraw.Draw(img)
@@ -186,7 +132,7 @@ def render_name_seal(cfg, dpi=600, max_out=None):
     name = cfg.get("name", "")
     if name:
         fs = int(diam_px * 0.70 / max(len(name), 1))
-        font = load_font(cfg["font_path"], fs)
+        font = load_cjk_font(cfg.get("font_path"), fs, name)
         draw_centered_text_vertical(img, name, (cx, cy), font, fill, diam_px * 0.80,
                                     bold=cfg.get("bold", False), italic=cfg.get("italic", False))
 
@@ -209,30 +155,6 @@ def render_name_seal(cfg, dpi=600, max_out=None):
 
 
 # --------------------------------------------------------------------------- #
-#  Clipboard
-# --------------------------------------------------------------------------- #
-def copy_png_to_clipboard_mac(path):
-    """Copy a PNG file to the macOS clipboard as image data."""
-    path = os.path.abspath(path)
-    script = 'set the clipboard to (read (POSIX file "%s") as «class PNGf»)' % path
-    subprocess.run(["osascript", "-e", script], check=True)
-
-
-def _copy_png_to_clipboard_win(path):
-    """Copy a PNG to the Windows clipboard via PowerShell (no pywin32 needed)."""
-    p = path.replace("'", "''")
-    script = (
-        "Add-Type -AssemblyName System.Windows.Forms;"
-        "Add-Type -AssemblyName System.Drawing;"
-        f"$i=[System.Drawing.Image]::FromFile('{p}');"
-        "[System.Windows.Forms.Clipboard]::SetImage($i);"
-        "$i.Dispose()"
-    )
-    subprocess.run(["powershell", "-NoProfile", "-STA", "-Command", script],
-                   check=True, capture_output=True)
-
-
-# --------------------------------------------------------------------------- #
 #  GUI
 # --------------------------------------------------------------------------- #
 class SimpleSealApp:
@@ -240,11 +162,19 @@ class SimpleSealApp:
 
     PREVIEW_PX = 320
 
-    def __init__(self):
-        self.fonts = list_japanese_fonts()
-        self.root = tk.Tk()
+    def __init__(self, root):
+        self.root = root
+        self.fonts = list_cjk_fonts()
         self.root.title(APP_TITLE)
-        self.root.minsize(380, 540)
+        self.root.minsize(800, 480)
+        self.root.geometry("840x500")
+        try:
+            self._window_icon = tk.PhotoImage(
+                file=str(resource_path("assets", "icons", "SimpleSeal.png"))
+            )
+            self.root.iconphoto(True, self._window_icon)
+        except tk.TclError:
+            self._window_icon = None
         self.v_name = tk.StringVar(value="佐藤")
         self.v_font = tk.StringVar(value=self.fonts[0][0] if self.fonts else "")
         self.v_lw = tk.DoubleVar(value=6)            # 0.6mm frame
@@ -253,56 +183,241 @@ class SimpleSealApp:
         self.v_rot = tk.DoubleVar(value=0)
         self.v_color = list(DEFAULT_COLOR)
         self._photo = None
+        self._save_after = None
         self._build()
+        self._restore_config()
         self._refresh()
         for v in (self.v_name, self.v_font, self.v_lw, self.v_diam, self.v_shape, self.v_rot):
-            v.trace_add("write", lambda *_: self._refresh())
-        self.root.mainloop()
+            v.trace_add("write", lambda *_: self._on_change())
+        self.root.protocol("WM_DELETE_WINDOW", self._on_close)
+        modifier = "Command" if sys.platform == "darwin" else "Control"
+        self.root.bind(f"<{modifier}-Return>", self.on_copy)
+        self.root.bind(f"<{modifier}-s>", self.on_save)
+        self.root.after_idle(self.name_entry.focus_set)
 
     def _build(self):
-        top = ttk.Frame(self.root, padding=10)
-        top.pack(fill="both", expand=True)
-        self.preview_lbl = tk.Label(top, anchor="center", relief="groove", background="#f0f0f0")
-        self.preview_lbl.pack(pady=6)
-        self.status = ttk.Label(top, text="", foreground="#555")
-        self.status.pack(anchor="w")
+        self.root.columnconfigure(0, weight=1)
+        self.root.rowconfigure(0, weight=1)
+        main = ttk.Frame(self.root, padding=16)
+        main.grid(row=0, column=0, sticky="nsew")
+        main.columnconfigure(1, weight=1)
+        main.rowconfigure(0, weight=1)
 
-        form = ttk.Frame(top)
-        form.pack(fill="x", pady=6)
-        ttk.Label(form, text="姓:").grid(row=0, column=0, sticky="w", pady=4)
-        ttk.Entry(form, textvariable=self.v_name, width=10).grid(row=0, column=1, sticky="w", pady=4)
-        ttk.Label(form, text="フォント:").grid(row=1, column=0, sticky="w", pady=4)
-        ttk.Combobox(form, textvariable=self.v_font, values=[n for n, _ in self.fonts], width=26).grid(
-            row=1, column=1, sticky="w", pady=4)
-        ttk.Label(form, text="形状:").grid(row=2, column=0, sticky="w", pady=4)
-        ttk.Combobox(form, textvariable=self.v_shape, values=["丸型", "角型"], state="readonly", width=6).grid(
-            row=2, column=1, sticky="w", pady=4)
-        ttk.Label(form, text="枠の太さ:").grid(row=3, column=0, sticky="w", pady=4)
-        lf = ttk.Frame(form); lf.grid(row=3, column=1, sticky="w", pady=4)
-        ttk.Spinbox(lf, from_=1, to=20, increment=1, textvariable=self.v_lw, width=5).pack(side="left")
-        ttk.Label(lf, text="(0.1mm)").pack(side="left")
-        ttk.Label(form, text="寸法:").grid(row=4, column=0, sticky="w", pady=4)
-        ttk.Combobox(form, textvariable=self.v_diam, values=["9", "10.5", "12", "15", "18"], width=6).grid(
-            row=4, column=1, sticky="w", pady=4)
-        ttk.Label(form, text="お辞儀ハンコ:").grid(row=5, column=0, sticky="w", pady=4)
-        rf = ttk.Frame(form); rf.grid(row=5, column=1, sticky="w", pady=4)
-        ttk.Scale(rf, from_=-30, to=30, orient="horizontal", variable=self.v_rot, length=120).pack(side="left")
-        self.v_rot_lbl = ttk.Label(rf, text="0°", width=5)
-        self.v_rot_lbl.pack(side="left")
-        ttk.Label(form, text="文字色:").grid(row=6, column=0, sticky="w", pady=4)
-        self.color_btn = tk.Button(form, text="■", bg=self._rgb_hex(self.v_color),
-                                   command=self.pick_color, width=4)
-        self.color_btn.grid(row=6, column=1, sticky="w", pady=4)
+        left = ttk.Frame(main)
+        left.grid(row=0, column=0, sticky="nw", padx=(0, 18))
+        ttk.Label(left, text="プレビュー", font=("", 12, "bold")).grid(
+            row=0, column=0, sticky="w", pady=(0, 8)
+        )
+        self.preview_lbl = tk.Label(
+            left,
+            anchor="center",
+            relief="solid",
+            borderwidth=1,
+            background="#f0f0f0",
+            width=self.PREVIEW_PX,
+            height=self.PREVIEW_PX,
+        )
+        self.preview_lbl.grid(row=1, column=0)
+        self.status = tk.Label(
+            left,
+            text="",
+            width=44,
+            height=2,
+            wraplength=self.PREVIEW_PX,
+            anchor="nw",
+            justify="left",
+            borderwidth=0,
+            background=self.root.cget("background"),
+        )
+        self.status.grid(row=2, column=0, sticky="w", pady=(8, 0))
 
-        bar = ttk.Frame(top)
-        bar.pack(fill="x", pady=6)
-        ttk.Button(bar, text="クリップボードへ複写", command=self.on_copy).pack(side="left")
-        ttk.Button(bar, text="画像を保存…", command=self.on_save).pack(side="left", padx=4)
+        right = ttk.Frame(main)
+        right.grid(row=0, column=1, sticky="nsew")
+        right.columnconfigure(0, weight=1)
+        ttk.Label(right, text="姓名だけの電子印鑑", font=("", 15, "bold")).grid(
+            row=0, column=0, sticky="w"
+        )
+        ttk.Label(right, text="背景が透明な印影を作成します。").grid(
+            row=1, column=0, sticky="w", pady=(2, 12)
+        )
+
+        form = ttk.LabelFrame(right, text="印面設定", padding=12)
+        form.grid(row=2, column=0, sticky="new")
+        form.columnconfigure(1, weight=1)
+        ttk.Label(form, text="姓・氏名").grid(row=0, column=0, sticky="w", pady=5, padx=(0, 10))
+        self.name_entry = ttk.Entry(form, textvariable=self.v_name, width=20)
+        self.name_entry.grid(row=0, column=1, columnspan=2, sticky="ew", pady=5)
+
+        ttk.Label(form, text="フォント").grid(row=1, column=0, sticky="w", pady=5, padx=(0, 10))
+        self.font_combo = ttk.Combobox(
+            form,
+            textvariable=self.v_font,
+            values=[name for name, _ in self.fonts],
+            state="readonly",
+            width=28,
+        )
+        self.font_combo.grid(row=1, column=1, columnspan=2, sticky="ew", pady=5)
+
+        ttk.Label(form, text="形状").grid(row=2, column=0, sticky="w", pady=5, padx=(0, 10))
+        shape_frame = ttk.Frame(form)
+        shape_frame.grid(row=2, column=1, columnspan=2, sticky="w", pady=5)
+        ttk.Radiobutton(shape_frame, text="丸型", value="丸型", variable=self.v_shape).pack(side="left")
+        ttk.Radiobutton(shape_frame, text="角型", value="角型", variable=self.v_shape).pack(
+            side="left", padx=(12, 0)
+        )
+
+        ttk.Label(form, text="寸法").grid(row=3, column=0, sticky="w", pady=5, padx=(0, 10))
+        ttk.Combobox(
+            form,
+            textvariable=self.v_diam,
+            values=["9", "10.5", "12", "15", "18"],
+            width=7,
+        ).grid(row=3, column=1, sticky="w", pady=5)
+        ttk.Label(form, text="mm").grid(row=3, column=2, sticky="w", pady=5)
+
+        ttk.Label(form, text="枠の太さ").grid(row=4, column=0, sticky="w", pady=5, padx=(0, 10))
+        width_frame = ttk.Frame(form)
+        width_frame.grid(row=4, column=1, columnspan=2, sticky="w", pady=5)
+        ttk.Spinbox(
+            width_frame, from_=1, to=20, increment=1, textvariable=self.v_lw, width=6
+        ).pack(side="left")
+        ttk.Label(width_frame, text="× 0.1 mm").pack(side="left", padx=(5, 0))
+
+        ttk.Label(form, text="傾き").grid(row=5, column=0, sticky="w", pady=5, padx=(0, 10))
+        rotation_frame = ttk.Frame(form)
+        rotation_frame.grid(row=5, column=1, columnspan=2, sticky="ew", pady=5)
+        rotation_frame.columnconfigure(0, weight=1)
+        ttk.Scale(
+            rotation_frame,
+            from_=-30,
+            to=30,
+            orient="horizontal",
+            variable=self.v_rot,
+        ).grid(row=0, column=0, sticky="ew")
+        self.v_rot_lbl = ttk.Label(rotation_frame, text="0°", width=5, anchor="e")
+        self.v_rot_lbl.grid(row=0, column=1, padx=(8, 0))
+
+        ttk.Label(form, text="文字色").grid(row=6, column=0, sticky="w", pady=5, padx=(0, 10))
+        color_frame = ttk.Frame(form)
+        color_frame.grid(row=6, column=1, columnspan=2, sticky="w", pady=5)
+        self.color_swatch = tk.Label(
+            color_frame, width=3, relief="solid", borderwidth=1, background=self._rgb_hex(self.v_color)
+        )
+        self.color_swatch.pack(side="left", ipady=4)
+        ttk.Button(color_frame, text="色を選択…", command=self.pick_color).pack(
+            side="left", padx=(6, 10)
+        )
+        ttk.Button(color_frame, text="朱", width=3, command=lambda: self._set_color(DEFAULT_COLOR)).pack(
+            side="left"
+        )
+        ttk.Button(color_frame, text="黒", width=3, command=lambda: self._set_color(BLACK)).pack(
+            side="left", padx=(4, 0)
+        )
+
+        bar = ttk.Frame(right)
+        bar.grid(row=3, column=0, sticky="ew", pady=(14, 0))
+        bar.columnconfigure(0, weight=1)
+        self.copy_button = ttk.Button(
+            bar,
+            text="印影をコピー",
+            command=self.on_copy,
+            default="active",
+        )
+        self.copy_button.grid(row=0, column=0, sticky="ew", padx=(0, 6), ipady=4)
+        ttk.Button(bar, text="画像を保存…", command=self.on_save).grid(
+            row=0, column=1, sticky="ew", ipady=4
+        )
+        shortcut = (
+            "⌘↵ でコピー / ⌘S で保存"
+            if sys.platform == "darwin"
+            else "Ctrl+Enter でコピー / Ctrl+S で保存"
+        )
+        ttk.Label(right, text=shortcut).grid(row=4, column=0, sticky="e", pady=(6, 0))
+
+        menubar = tk.Menu(self.root)
+        file_menu = tk.Menu(menubar, tearoff=False)
+        file_menu.add_command(
+            label="画像を保存…",
+            command=self.on_save,
+            accelerator="⌘S" if sys.platform == "darwin" else "Ctrl+S",
+        )
+        file_menu.add_separator()
+        file_menu.add_command(label="終了", command=self._on_close)
+        menubar.add_cascade(label="ファイル", menu=file_menu)
+        action_menu = tk.Menu(menubar, tearoff=False)
+        action_menu.add_command(
+            label="クリップボードにコピー",
+            command=self.on_copy,
+            accelerator="⌘↵" if sys.platform == "darwin" else "Ctrl+Enter",
+        )
+        menubar.add_cascade(label="操作", menu=action_menu)
+        self.root.config(menu=menubar)
+
+    def _restore_config(self):
+        try:
+            with open(CONFIG_PATH, encoding="utf-8") as config_file:
+                data = json.load(config_file)
+        except (OSError, ValueError, TypeError):
+            return
+        if not isinstance(data, dict):
+            return
+        try:
+            self.v_name.set(str(data.get("name", self.v_name.get())))
+            shape = data.get("shape", self.v_shape.get())
+            if shape in ("丸型", "角型"):
+                self.v_shape.set(shape)
+            self.v_diam.set(str(float(data.get("diameter_mm", self.v_diam.get()))))
+            self.v_lw.set(float(data.get("line_width_tenths_mm", self.v_lw.get())))
+            self.v_rot.set(float(data.get("rotation", self.v_rot.get())))
+        except (TypeError, ValueError, tk.TclError):
+            pass
+        font_name = data.get("font")
+        if font_name in {name for name, _ in self.fonts}:
+            self.v_font.set(font_name)
+        color = data.get("color")
+        if isinstance(color, list) and len(color) == 3:
+            try:
+                self.v_color = [max(0, min(255, int(value))) for value in color]
+                self.color_swatch.config(background=self._rgb_hex(self.v_color))
+            except (TypeError, ValueError):
+                pass
+
+    def _persist_config(self):
+        data = {
+            "name": self.v_name.get(),
+            "font": self.v_font.get(),
+            "shape": self.v_shape.get(),
+            "diameter_mm": self.v_diam.get(),
+            "line_width_tenths_mm": self.v_lw.get(),
+            "rotation": self.v_rot.get(),
+            "color": list(self.v_color),
+        }
+        try:
+            CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+            temporary = CONFIG_PATH.with_suffix(".tmp")
+            with open(temporary, "w", encoding="utf-8") as config_file:
+                json.dump(data, config_file, ensure_ascii=False, indent=2)
+            os.replace(temporary, CONFIG_PATH)
+        except OSError:
+            pass
+
+    def _on_close(self):
+        self._persist_config()
+        self.root.destroy()
+
+    def _on_change(self):
+        self._refresh()
+        if self._save_after is not None:
+            try:
+                self.root.after_cancel(self._save_after)
+            except ValueError:
+                pass
+        self._save_after = self.root.after(800, self._persist_config)
 
     def _cfg(self):
         try:
             diam = float(self.v_diam.get())
-        except ValueError:
+        except (TypeError, ValueError, tk.TclError):
             diam = 15
         fpath = None
         for n, p in self.fonts:
@@ -313,13 +428,13 @@ class SimpleSealApp:
             fpath = self.fonts[0][1]
         try:
             lw = float(self.v_lw.get())
-        except ValueError:
+        except (TypeError, ValueError, tk.TclError):
             lw = 6
         try:
             rot = float(self.v_rot.get())
-        except ValueError:
+        except (TypeError, ValueError, tk.TclError):
             rot = 0
-        return dict(name=self.v_name.get(), font_path=fpath,
+        return dict(name=self.v_name.get().strip(), font_path=fpath,
                     line_width_mm=max(1, min(20, lw)),
                     diameter_mm=max(5, min(60, diam)),
                     shape="square" if self.v_shape.get() == "角型" else "circle",
@@ -329,55 +444,120 @@ class SimpleSealApp:
     def _refresh(self):
         cfg = self._cfg()
         seal = render_name_seal(cfg, dpi=600, max_out=self.PREVIEW_PX)
-        bg = _checkerboard(seal.width).convert("RGBA")
-        img = Image.alpha_composite(bg, seal).convert("RGB")
+        bg = _checkerboard(self.PREVIEW_PX).convert("RGBA")
+        bg.alpha_composite(
+            seal,
+            ((self.PREVIEW_PX - seal.width) // 2, (self.PREVIEW_PX - seal.height) // 2),
+        )
+        img = bg.convert("RGB")
         from PIL import ImageTk
         self._photo = ImageTk.PhotoImage(img)
         self.preview_lbl.config(image=self._photo)
         self.v_rot_lbl.config(text=f"{cfg['rotation']:.0f}°")
-        self.status.config(text=f"{cfg['diameter_mm']:g}mm · {self.v_shape.get()} · "
-                                f"枠 {cfg['line_width_mm'] / 10:g}mm · お辞儀 {cfg['rotation']:.0f}°")
+        self._set_status(
+            f"{cfg['diameter_mm']:g} mm · {self.v_shape.get()} · "
+            f"枠 {cfg['line_width_mm'] / 10:g} mm · 傾き {cfg['rotation']:.0f}°"
+        )
+
+    def _set_status(self, text):
+        self.status.config(text=text)
 
     def pick_color(self):
-        rgb, _ = colorchooser.askcolor(color=self._rgb_hex(self.v_color), parent=self.root, title="文字色")
+        rgb, _ = colorchooser.askcolor(
+            color=self._rgb_hex(self.v_color), parent=self.root, title="文字色"
+        )
         if rgb:
-            self.v_color = [int(rgb[0]), int(rgb[1]), int(rgb[2])]
-            self.color_btn.config(bg=self._rgb_hex(self.v_color))
-            self._refresh()
+            self._set_color(rgb)
+
+    def _set_color(self, rgb):
+        self.v_color = [int(rgb[0]), int(rgb[1]), int(rgb[2])]
+        self.color_swatch.config(background=self._rgb_hex(self.v_color))
+        self._on_change()
 
     @staticmethod
     def _rgb_hex(rgb):
         return "#%02x%02x%02x" % tuple(int(x) for x in rgb)
 
-    def on_copy(self):
+    def on_copy(self, event=None):
+        if not self.v_name.get().strip():
+            messagebox.showwarning(APP_TITLE, "姓・氏名を入力してください。", parent=self.root)
+            self.name_entry.focus_set()
+            return "break"
         img = render_name_seal(self._cfg(), dpi=600)
-        tmp = os.path.join(tempfile.gettempdir(), "simple_seal_clip.png")
-        os.makedirs(os.path.dirname(tmp), exist_ok=True)
+        tmp = app_temp_path("SimpleSeal", "simple_seal_clip.png")
         img.save(tmp, "PNG")
         try:
-            if sys.platform == "darwin":
-                copy_png_to_clipboard_mac(tmp)
-            else:
-                _copy_png_to_clipboard_win(tmp)
-            self.status.config(text="クリップボードへ複写しました — 貼付可 (Cmd+V / Ctrl+V)")
+            copy_image_to_clipboard(tmp)
+            paste_key = "⌘V" if sys.platform == "darwin" else "Ctrl+V"
+            self._set_status(
+                f"コピーしました。Word / Excel などで {paste_key} を押して貼り付けられます。"
+            )
         except Exception as e:
-            messagebox.showerror(APP_TITLE, f"クリップボードへの複写に失敗しました:\n{e}")
+            messagebox.showerror(
+                APP_TITLE,
+                f"クリップボードへのコピーに失敗しました:\n{e}",
+                parent=self.root,
+            )
+        return "break"
 
-    def on_save(self):
+    def on_save(self, event=None):
+        if not self.v_name.get().strip():
+            messagebox.showwarning(APP_TITLE, "姓・氏名を入力してください。", parent=self.root)
+            self.name_entry.focus_set()
+            return "break"
         path = filedialog.asksaveasfilename(
             title="画像を保存", defaultextension=".png", initialfile="name_seal.png",
-            filetypes=[("PNG", "*.png"), ("JPEG", "*.jpg")])
+            filetypes=[("PNG", "*.png"), ("JPEG", "*.jpg")], parent=self.root)
         if not path:
-            return
-        fmt = os.path.splitext(path)[1][1:].upper().replace("jpg", "JPEG") or "PNG"
+            return "break"
+        extension = os.path.splitext(path)[1].lower()
+        fmt = "JPEG" if extension in (".jpg", ".jpeg") else "PNG"
         seal = render_name_seal(self._cfg(), dpi=600)
         if fmt == "JPEG":
             bg = Image.new("RGBA", seal.size, (255, 255, 255, 255))
             Image.alpha_composite(bg, seal).convert("RGB").save(path, fmt)
         else:
             seal.save(path, "PNG")
-        self.status.config(text=f"保存しました: {path}")
+        self._set_status(f"保存しました: {path}")
+        return "break"
+
+
+def self_test():
+    test_text = "张伟"
+    image = render_name_seal(
+        {
+            "name": test_text,
+            "font_path": "/missing/font.ttf",
+            "line_width_mm": 6,
+            "diameter_mm": 15,
+            "shape": "circle",
+            "rotation": 8,
+            "color": DEFAULT_COLOR,
+        },
+        dpi=150,
+    )
+    center = image.crop(
+        (image.width // 3, image.height // 5, image.width * 2 // 3, image.height * 4 // 5)
+    )
+    font = load_cjk_font("/missing/font.ttf", 64, test_text)
+    if (
+        not os.path.isfile(bundled_font_path())
+        or not font_supports_text(font, test_text)
+        or center.getchannel("A").getbbox() is None
+    ):
+        raise RuntimeError("SimpleSeal self-test failed")
+    return 0
+
+
+def main():
+    if "--self-test" in sys.argv:
+        return self_test()
+    enable_windows_dpi_awareness()
+    root = tk.Tk()
+    SimpleSealApp(root)
+    root.mainloop()
+    return 0
 
 
 if __name__ == "__main__":
-    SimpleSealApp()
+    raise SystemExit(main())

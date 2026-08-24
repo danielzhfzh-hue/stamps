@@ -2,10 +2,15 @@
 dist/
 build/
 *.spec
+!packaging/*.spec
 
 # Python
 __pycache__/
 *.pyc
+.venv/
 
 # macOS
 .DS_Store
+
+# Local release bundles
+release/
