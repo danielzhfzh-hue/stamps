@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from seal_common import bundled_font_path
-from shokuin_kun import DEFAULT_COLOR, render_seal
+from seal_assistant import DEFAULT_COLOR, render_seal
 from simple_seal import render_name_seal
 
 
@@ -76,12 +76,12 @@ def generate_simple_seal_icon():
     save_icon(icon, "SimpleSeal")
 
 
-def generate_shokuin_icon():
+def generate_seal_assistant_icon():
     icon = icon_background((247, 248, 250, 255))
     seal = render_seal(
         {
-            "department": "職",
-            "name": "印",
+            "department": "印",
+            "name": "章",
             "year": 2026,
             "month": 8,
             "day": 24,
@@ -101,12 +101,12 @@ def generate_shokuin_icon():
         max_out=650,
     )
     place_center(icon, seal, offset_y=5)
-    save_icon(icon, "ShokuinKun")
+    save_icon(icon, "SealAssistant")
 
 
 def main():
     generate_simple_seal_icon()
-    generate_shokuin_icon()
+    generate_seal_assistant_icon()
 
 
 if __name__ == "__main__":

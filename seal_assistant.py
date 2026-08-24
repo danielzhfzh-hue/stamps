@@ -1,15 +1,13 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-職印くん — macOS / Windows 対応の職印・日付印ジェネレーター。
+印章助手 — macOS / Windows 対応の部署印・日付印ジェネレーター。
 
-Akihiro Hashi 氏の Windows 向けフリーソフト「職印くん32」の再現版
-(Copyright (C) 1994, 2008, Akihiro Hashi, http://www.bossa-hashi.com/).
-本プログラムは原作者・原著作権者とは無関係の独自実装であり、
-機能・見栄えを「忠実に再現すること」を目指したクローンです。
+部署、日付、氏名を組み合わせた電子印章を作成し、透明 PNG として
+コピーまたは保存できます。
 
 実行 (Python 3, Tk 8.6+, Pillow 必須):
-    python3 shokuin_kun.py
+    python3 seal_assistant.py
 """
 
 import math
@@ -42,14 +40,14 @@ from seal_common import (
 )
 
 
-APP_TITLE = "職印くん"
-APP_VERSION = "2.0.0"
+APP_TITLE = "印章助手"
+APP_VERSION = "2.0.1"
 DEFAULT_COLOR = (192, 0, 0)        # 朱色 (hanko vermilion)
 BLACK = (0, 0, 0)
 
 MM_PER_INCH = 25.4
 
-CONFIG_PATH = app_config_path("ShokuinKun")
+CONFIG_PATH = app_config_path("SealAssistant")
 
 
 # --------------------------------------------------------------------------- #
@@ -80,9 +78,8 @@ def _text_layer(text, font, fill, bold=False, italic=False, padding=8):
 def draw_centered_text(img, text, center, font, fill, max_w, bold=False, italic=False):
     """Draw `text` horizontally and upright, centered on `center`.
 
-    Matches the original 職印くん32 layout, where every label is upright
-    (font escapement = 0°) — none of the text follows the circle. If the
-    rendered text is wider than `max_w` it is scaled down to fit the band.
+    Every label is upright and does not follow the circle. If the rendered
+    text is wider than `max_w`, it is scaled down to fit the band.
     """
     if not text:
         return
@@ -159,15 +156,13 @@ SS = 4  # supersample factor for anti-aliasing
 
 
 def render_seal(cfg, dpi=600, max_out=None):
-    """Render the seal matching the original 職印くん32: an outer frame (circle or
-    square), divider lines between rows, and upright (un-rotated) text.
+    """Render a seal with an outer frame, dividers, and upright text.
 
     Active rows are collected top→bottom (department, date, name) and laid out
     dynamically — one row centred, two rows split top/bottom, three rows at the
-    original EMF proportions. ``cfg["shape"]`` selects circle vs square frame;
-    the text layout is shared. Geometry ratios come from the original EMF
-    (15 mm reference): frame half-size 7.36 mm, three-row offsets ±4.15 mm,
-    label font height 2.6 mm (date 2.7 mm)."""
+    three-band proportions. ``cfg["shape"]`` selects circle vs square frame;
+    the text layout is shared. Geometry uses a 15 mm reference: frame half-size
+    7.36 mm, three-row offsets ±4.15 mm, and label heights of 2.6–2.7 mm."""
     diam_mm = float(cfg["diameter_mm"])
     diam_px = diam_mm / MM_PER_INCH * dpi * SS
     lw_mm = float(cfg.get("line_width_mm", 2)) / 10.0  # stored in 0.1mm units
@@ -337,7 +332,7 @@ def render_name_seal(cfg, dpi=600, max_out=None):
 #  GUI
 # --------------------------------------------------------------------------- #
 
-class ShokuinApp:
+class SealAssistantApp:
     PREVIEW_PX = 320
     DEFAULTS = dict(
         department="総務部",
@@ -372,7 +367,7 @@ class ShokuinApp:
         self.root.geometry("820x520")
         try:
             self._window_icon = tk.PhotoImage(
-                file=str(resource_path("assets", "icons", "ShokuinKun.png"))
+                file=str(resource_path("assets", "icons", "SealAssistant.png"))
             )
             self.root.iconphoto(True, self._window_icon)
         except tk.TclError:
@@ -509,7 +504,7 @@ class ShokuinApp:
         # controls (right)
         right = ttk.Frame(main)
         right.pack(side="left", fill="both", expand=True, padx=(18, 0))
-        ttk.Label(right, text="部署・日付入りの電子職印", font=("", 15, "bold")).pack(anchor="w")
+        ttk.Label(right, text="部署・日付入りの電子印章", font=("", 15, "bold")).pack(anchor="w")
         ttk.Label(right, text="用途に合わせて印面を調整し、透明 PNG としてコピーできます。").pack(
             anchor="w", pady=(2, 10)
         )
@@ -720,13 +715,6 @@ class ShokuinApp:
         ttk.Label(f, text="dpi").grid(row=1, column=2, sticky="w", pady=4)
         dc.bind("<<ComboboxSelected>>", lambda e: self._on_change())
 
-        info = (f"職印くん {APP_VERSION} — macOS / Windows 対応。\n"
-                "Akihiro Hashi 氏「職印くん32」(C)1994,2008 のクローン。\n"
-                "本プログラムは原作者様とは無関係の独自実装です。\n"
-                "内蔵フォント: Noto Serif CJK SC (SIL Open Font License 1.1)")
-        ttk.Label(f, text=info, foreground="#666", justify="left").grid(
-            row=2, column=0, columnspan=3, sticky="w", pady=(16, 0))
-
     # ----- helpers -----
     @staticmethod
     def _rgb_hex(rgb):
@@ -859,7 +847,7 @@ class ShokuinApp:
         cfg = dict(self.cfg)
         dpi = self.v_dpi.get()
         img = render_seal(cfg, dpi=dpi)               # transparent background
-        tmp = app_temp_path("ShokuinKun", "shokuin_clip.png")
+        tmp = app_temp_path("SealAssistant", "seal_assistant_clip.png")
         img.save(tmp, "PNG")
         try:
             copy_image_to_clipboard(tmp)
@@ -883,7 +871,7 @@ class ShokuinApp:
         path = filedialog.asksaveasfilename(
             title="画像を保存",
             defaultextension=".png",
-            initialfile="shokuin.png",
+            initialfile="seal_assistant.png",
             filetypes=[("PNG", "*.png"), ("BMP", "*.bmp"), ("JPEG", "*.jpg")],
             parent=self.root,
         )
@@ -933,7 +921,7 @@ def self_test():
         or not font_supports_text(font, test_text)
         or center.getchannel("A").getbbox() is None
     ):
-        raise RuntimeError("ShokuinKun self-test failed")
+        raise RuntimeError("SealAssistant self-test failed")
     return 0
 
 
@@ -946,7 +934,7 @@ def main():
         ttk.Style().theme_use("aqua" if sys.platform == "darwin" else "vista")
     except Exception:
         pass
-    ShokuinApp(root)
+    SealAssistantApp(root)
     root.mainloop()
     return 0
 

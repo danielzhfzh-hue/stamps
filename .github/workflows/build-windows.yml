@@ -51,22 +51,22 @@ jobs:
       - name: Build standalone executables
         run: |
           python -m PyInstaller --clean --noconfirm packaging/SimpleSeal.spec
-          python -m PyInstaller --clean --noconfirm packaging/ShokuinKun.spec
+          python -m PyInstaller --clean --noconfirm packaging/SealAssistant.spec
 
       - name: Smoke-test frozen executables
         shell: pwsh
         run: |
           $simple = Start-Process .\dist\SimpleSeal.exe -ArgumentList '--self-test' -Wait -PassThru
           if ($simple.ExitCode -ne 0) { exit $simple.ExitCode }
-          $shokuin = Start-Process .\dist\ShokuinKun.exe -ArgumentList '--self-test' -Wait -PassThru
-          if ($shokuin.ExitCode -ne 0) { exit $shokuin.ExitCode }
+          $assistant = Start-Process .\dist\SealAssistant.exe -ArgumentList '--self-test' -Wait -PassThru
+          if ($assistant.ExitCode -ne 0) { exit $assistant.ExitCode }
 
       - name: Create portable bundle and checksums
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path release | Out-Null
-          Compress-Archive -Path dist\SimpleSeal.exe,dist\ShokuinKun.exe,README.md,LICENSE,assets\fonts\OFL.txt -DestinationPath release\Stamps-Windows-x64.zip
-          $checksums = Get-FileHash -Algorithm SHA256 dist\SimpleSeal.exe,dist\ShokuinKun.exe,release\Stamps-Windows-x64.zip |
+          Compress-Archive -Path dist\SimpleSeal.exe,dist\SealAssistant.exe,README.md,LICENSE,assets\fonts\OFL.txt -DestinationPath release\Stamps-Windows-x64.zip
+          $checksums = Get-FileHash -Algorithm SHA256 dist\SimpleSeal.exe,dist\SealAssistant.exe,release\Stamps-Windows-x64.zip |
             ForEach-Object { "$($_.Hash.ToLower())  $($_.Path | Split-Path -Leaf)" }
           $checksumText = ($checksums -join "`n") + "`n"
           [IO.File]::WriteAllText(
@@ -83,6 +83,6 @@ jobs:
           retention-days: 30
           path: |
             dist/SimpleSeal.exe
-            dist/ShokuinKun.exe
+            dist/SealAssistant.exe
             release/Stamps-Windows-x64.zip
             release/SHA256SUMS-windows.txt

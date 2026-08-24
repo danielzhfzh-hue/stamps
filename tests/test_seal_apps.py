@@ -8,8 +8,11 @@ from unittest import mock
 from PIL import ImageChops
 
 import seal_common
-import shokuin_kun
+import seal_assistant
 import simple_seal
+
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 class FontFallbackTests(unittest.TestCase):
@@ -47,7 +50,7 @@ class FontFallbackTests(unittest.TestCase):
         self.assertIsNotNone(center.getchannel("A").getbbox())
 
 
-class ShokuinRenderingTests(unittest.TestCase):
+class SealAssistantRenderingTests(unittest.TestCase):
     def setUp(self):
         self.cfg = {
             "department": "人事部",
@@ -69,31 +72,31 @@ class ShokuinRenderingTests(unittest.TestCase):
         }
 
     def test_double_circle_setting_changes_the_rendered_seal(self):
-        single = shokuin_kun.render_seal(self.cfg, dpi=150)
+        single = seal_assistant.render_seal(self.cfg, dpi=150)
         self.cfg["double_circle"] = True
-        double = shokuin_kun.render_seal(self.cfg, dpi=150)
+        double = seal_assistant.render_seal(self.cfg, dpi=150)
 
         self.assertIsNotNone(ImageChops.difference(single, double).getbbox())
 
     def test_wareki_uses_the_actual_era_boundary_and_gannen(self):
-        self.assertEqual(shokuin_kun.to_wareki(2019, 4, 30), "平成31.4.30")
-        self.assertEqual(shokuin_kun.to_wareki(2019, 5, 1), "令和元.5.1")
+        self.assertEqual(seal_assistant.to_wareki(2019, 4, 30), "平成31.4.30")
+        self.assertEqual(seal_assistant.to_wareki(2019, 5, 1), "令和元.5.1")
 
 
 @unittest.skipUnless(
     sys.platform == "darwin" and os.environ.get("RUN_GUI_TESTS") == "1",
     "set RUN_GUI_TESTS=1 for the Aqua Tk geometry regression test",
 )
-class ShokuinWindowTests(unittest.TestCase):
+class SealAssistantWindowTests(unittest.TestCase):
     def test_copy_feedback_does_not_resize_the_window(self):
         import tkinter as tk
 
         root = tk.Tk()
         root.withdraw()
         with tempfile.TemporaryDirectory() as tmp, \
-                mock.patch.object(shokuin_kun, "CONFIG_PATH", Path(tmp) / "config.json"), \
-                mock.patch.object(shokuin_kun, "copy_image_to_clipboard"):
-            app = shokuin_kun.ShokuinApp(root)
+                mock.patch.object(seal_assistant, "CONFIG_PATH", Path(tmp) / "config.json"), \
+                mock.patch.object(seal_assistant, "copy_image_to_clipboard"):
+            app = seal_assistant.SealAssistantApp(root)
             app.v_dpi.set(150)
             root.update_idletasks()
             size_before = (root.winfo_reqwidth(), root.winfo_reqheight())
@@ -107,8 +110,34 @@ class ShokuinWindowTests(unittest.TestCase):
 
 
 class ApplicationMetadataTests(unittest.TestCase):
-    def test_shokuin_is_not_described_as_mac_only(self):
-        self.assertNotIn("Mac 版", shokuin_kun.APP_TITLE)
+    def test_assistant_uses_the_new_name(self):
+        self.assertEqual(seal_assistant.APP_TITLE, "印章助手")
+
+    def test_current_source_has_no_legacy_branding(self):
+        legacy_terms = tuple(
+            "".join(chr(codepoint) for codepoint in codepoints)
+            for codepoints in (
+                (0x8077, 0x5370, 0x304F, 0x3093),
+                (83, 104, 111, 107, 117, 105, 110, 75, 117, 110),
+                (115, 104, 111, 107, 117, 105, 110, 95, 107, 117, 110),
+                (65, 107, 105, 104, 105, 114, 111, 32, 72, 97, 115, 104, 105),
+                (98, 111, 115, 115, 97, 45, 104, 97, 115, 104, 105),
+                (0x30AF, 0x30ED, 0x30FC, 0x30F3),
+                (99, 108, 111, 110, 101),
+            )
+        )
+        source_suffixes = {".command", ".md", ".py", ".spec", ".txt", ".yaml", ".yml"}
+        excluded_parts = {".git", ".venv", "build", "dist", "release"}
+
+        for path in ROOT.rglob("*"):
+            if not path.is_file() or path.suffix not in source_suffixes:
+                continue
+            if excluded_parts.intersection(path.relative_to(ROOT).parts):
+                continue
+            content = path.read_text(encoding="utf-8", errors="ignore")
+            for term in legacy_terms:
+                with self.subTest(path=path.relative_to(ROOT), term=term):
+                    self.assertNotIn(term, content)
 
 
 if __name__ == "__main__":

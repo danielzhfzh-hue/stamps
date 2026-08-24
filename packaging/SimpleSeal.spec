@@ -61,8 +61,8 @@ if IS_MACOS:
         icon=str(ICON),
         bundle_identifier="com.danielzhu.simpleseal",
         info_plist={
-            "CFBundleShortVersionString": "2.0.0",
-            "CFBundleVersion": "2.0.0",
+            "CFBundleShortVersionString": "2.0.1",
+            "CFBundleVersion": "2.0.1",
             "LSApplicationCategoryType": "public.app-category.productivity",
             "LSMinimumSystemVersion": "11.0",
             "NSHighResolutionCapable": True,

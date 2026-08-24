@@ -33,7 +33,7 @@ from seal_common import (
 )
 
 APP_TITLE = "シンプル印"
-APP_VERSION = "2.0.0"
+APP_VERSION = "2.0.1"
 DEFAULT_COLOR = (192, 0, 0)        # 朱色 (hanko vermilion)
 BLACK = (0, 0, 0)
 MM_PER_INCH = 25.4

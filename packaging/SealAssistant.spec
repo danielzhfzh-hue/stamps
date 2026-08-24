@@ -6,15 +6,15 @@ from pathlib import Path
 
 ROOT = Path(SPECPATH).parent
 IS_MACOS = sys.platform == "darwin"
-ICON = ROOT / "assets" / "icons" / ("ShokuinKun.icns" if IS_MACOS else "ShokuinKun.ico")
+ICON = ROOT / "assets" / "icons" / ("SealAssistant.icns" if IS_MACOS else "SealAssistant.ico")
 DATAS = [
     (str(ROOT / "assets" / "fonts" / "NotoSerifCJKsc-Regular.otf"), "assets/fonts"),
     (str(ROOT / "assets" / "fonts" / "OFL.txt"), "assets/fonts"),
-    (str(ROOT / "assets" / "icons" / "ShokuinKun.png"), "assets/icons"),
+    (str(ROOT / "assets" / "icons" / "SealAssistant.png"), "assets/icons"),
 ]
 
 a = Analysis(
-    [str(ROOT / "shokuin_kun.py")],
+    [str(ROOT / "seal_assistant.py")],
     pathex=[str(ROOT)],
     binaries=[],
     datas=DATAS,
@@ -34,7 +34,7 @@ if IS_MACOS:
         a.scripts,
         [],
         exclude_binaries=True,
-        name="ShokuinKun",
+        name="SealAssistant",
         debug=False,
         bootloader_ignore_signals=False,
         strip=False,
@@ -53,16 +53,18 @@ if IS_MACOS:
         a.datas,
         strip=False,
         upx=False,
-        name="ShokuinKun",
+        name="SealAssistant",
     )
     app = BUNDLE(
         coll,
-        name="ShokuinKun.app",
+        name="印章助手.app",
         icon=str(ICON),
-        bundle_identifier="com.danielzhu.shokuinkun",
+        bundle_identifier="com.danielzhu.sealassistant",
         info_plist={
-            "CFBundleShortVersionString": "2.0.0",
-            "CFBundleVersion": "2.0.0",
+            "CFBundleDisplayName": "印章助手",
+            "CFBundleName": "印章助手",
+            "CFBundleShortVersionString": "2.0.1",
+            "CFBundleVersion": "2.0.1",
             "LSApplicationCategoryType": "public.app-category.productivity",
             "LSMinimumSystemVersion": "11.0",
             "NSHighResolutionCapable": True,
@@ -75,7 +77,7 @@ else:
         a.binaries,
         a.datas,
         [],
-        name="ShokuinKun",
+        name="SealAssistant",
         debug=False,
         bootloader_ignore_signals=False,
         strip=False,
@@ -83,5 +85,5 @@ else:
         console=False,
         disable_windowed_traceback=False,
         icon=str(ICON),
-        version=str(ROOT / "packaging" / "ShokuinKun.version.txt"),
+        version=str(ROOT / "packaging" / "SealAssistant.version.txt"),
     )

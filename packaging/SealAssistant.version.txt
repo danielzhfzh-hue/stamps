@@ -1,7 +1,7 @@
 VSVersionInfo(
   ffi=FixedFileInfo(
-    filevers=(2, 0, 0, 0),
-    prodvers=(2, 0, 0, 0),
+    filevers=(2, 0, 1, 0),
+    prodvers=(2, 0, 1, 0),
     mask=0x3f,
     flags=0x0,
     OS=0x40004,
@@ -15,12 +15,12 @@ VSVersionInfo(
         '040904B0',
         [StringStruct('CompanyName', 'Daniel Zhu'),
          StringStruct('FileDescription', 'Department and date seal generator'),
-         StringStruct('FileVersion', '2.0.0'),
-         StringStruct('InternalName', 'ShokuinKun'),
+         StringStruct('FileVersion', '2.0.1'),
+         StringStruct('InternalName', 'SealAssistant'),
          StringStruct('LegalCopyright', 'Copyright (c) 2026 Daniel Zhu'),
-         StringStruct('OriginalFilename', 'ShokuinKun.exe'),
-         StringStruct('ProductName', 'ShokuinKun'),
-         StringStruct('ProductVersion', '2.0.0')])
+         StringStruct('OriginalFilename', 'SealAssistant.exe'),
+         StringStruct('ProductName', '印章助手'),
+         StringStruct('ProductVersion', '2.0.1')])
     ]),
     VarFileInfo([VarStruct('Translation', [1033, 1200])])
   ]
